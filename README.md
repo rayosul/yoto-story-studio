@@ -11,7 +11,7 @@ Live at https://rayosul.github.io/yoto-story-studio/
 
 ## Running your own copy
 
-1. Register a *public client* at https://dashboard.yoto.dev with your page's address as the allowed callback URL and the `user:content:manage` and `offline_access` permissions.
+1. Register a *public client* at https://dashboard.yoto.dev with your page's address as the allowed callback URL and the `user:content:view`, `user:content:manage`, `user:icons:manage` and `offline_access` permissions.
 2. Put its client ID in `CONFIG.clientId` in `index.html`. The ID is not a secret.
 3. Host `index.html` anywhere that serves https, such as GitHub Pages.
 
