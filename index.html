@@ -1,29 +1,608 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Yoto Story Studio</title>
-<style>body{margin:0;background:#8ea2ff;color:#14143c;font:18px/1.5 system-ui,sans-serif;display:grid;min-height:100vh;place-items:center}main{max-width:26rem;padding:2rem}h1{font-size:2.2rem;line-height:1.1;margin:0 0 .6rem}button{font:700 1.1rem system-ui;padding:.9rem 1.4rem;border:0;border-radius:14px;background:#d8311b;color:#fff;cursor:pointer}</style></head>
-<body><main><h1 id="h">Connect your Yoto</h1><p id="p">Sign in with your Yoto login. You do this once on each device.</p><button id="b">Sign in with Yoto</button></main>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yoto Story Studio</title>
+<meta name="description" content="Puts a finished story onto a Yoto card: narration, cover and player picture. A personal tool, not affiliated with Yoto.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314143c'/%3E%3Cpath fill='%23ffd95a' d='M20 6a11 11 0 1 0 6 15A9 9 0 0 1 20 6z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Grandstander:wght@700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--ground:light-dark(#8ea2ff,#17163f);--ink:light-dark(#14143c,#e9ebff);--paper:light-dark(#ffffff,#262559);--soft:light-dark(#dfe4ff,#1f1e4c);--pop:light-dark(#c92a14,#ff7a61);--pop-ink:light-dark(#ffffff,#1c0a12)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:var(--ground);color:var(--ink);font:17px/1.55 Andika,"Segoe UI",system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:clamp(20px,6vw,56px) 20px 72px}
+h1{font:800 clamp(34px,9vw,50px)/1.04 Grandstander,"Trebuchet MS",sans-serif;margin:0 0 12px;text-wrap:balance;overflow-wrap:anywhere}
+p{margin:0 0 14px}
+.art{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,4fr);gap:18px;align-items:end;margin:0 0 24px;max-width:22rem}
+#cover{width:100%;display:block;border-radius:14px;box-shadow:0 10px 24px rgb(20 20 60/.28)}
+#panel{width:100%;display:block;border-radius:18px}
+button,.btn{font:700 18px/1.2 Grandstander,"Trebuchet MS",sans-serif;min-height:52px;padding:14px 22px;border:0;border-radius:16px;background:var(--pop);color:var(--pop-ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.quiet,.btn.quiet{background:var(--paper);color:var(--ink)}
+button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+#track{height:14px;border-radius:99px;background:var(--soft);overflow:hidden;margin:6px 0 10px}
+#fill{height:100%;width:0;border-radius:99px;background:var(--pop);transition:width .5s}
+.note{background:var(--paper);border-radius:18px;padding:18px 20px;margin:18px 0}
+.note h2{font:700 21px/1.2 Grandstander,"Trebuchet MS",sans-serif;margin:0 0 8px}
+ol{margin:0;padding-left:1.3em}li{margin:6px 0}
+details{margin-top:30px;border-top:2px solid color-mix(in srgb,var(--ink) 22%,transparent);padding-top:12px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+select{font:16px Andika,system-ui,sans-serif;width:100%;min-height:46px;border-radius:12px;border:0;padding:8px 12px;background:var(--paper);color:var(--ink)}
+label{display:block;font-weight:700;margin:12px 0 6px}
+#text{white-space:pre-wrap;max-height:16rem;overflow:auto}
+#log{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;margin:10px 0 0}
+footer{font-size:14px;margin-top:34px}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="art" id="art" hidden><canvas id="cover" role="img" aria-label="Cover"></canvas><canvas id="panel" role="img" aria-label="Picture on the player"></canvas></div>
+  <h1 id="title" aria-live="polite">Yoto Story Studio</h1>
+  <p id="say" aria-live="polite">One moment…</p>
+  <div id="track" hidden><div id="fill"></div></div>
+  <div class="row"><button id="go" type="button" hidden></button><a class="btn quiet" id="more" hidden>Make another story</a><button class="quiet" id="how" type="button" hidden>How to link a card</button></div>
+  <section class="note" id="link" hidden>
+    <h2>Link a card, first time only</h2>
+    <ol>
+      <li>In the Yoto app, open the playlist called <b id="link-name">Story Card</b> in your library.</li>
+      <li>Tap the three dots, then <b>Link to a card</b>.</li>
+      <li>Put a blank card in the player and tap <b>Link</b>, or hold the card to the top of your phone. The Welcome Card that came with the player works too.</li>
+    </ol>
+  </section>
+  <section class="note" id="read" hidden><h2>The story</h2><div id="text"></div></section>
+  <details id="settings">
+    <summary>Settings and help</summary>
+    <label for="dest">Playlist that new stories join</label>
+    <select id="dest"><option value="">Story Card (made for you)</option></select>
+    <p style="margin-top:14px"><b>Copying to a plain NFC card.</b> Link the playlist to a real Yoto card first. Read that card with the free NFC Tools app, copy its yoto.io address, and write the same address to an NTAG213 or larger tag. Play the story once on the player before trying the copy. Yoto does not support this, so it may not work on every player.</p>
+    <div class="row"><button class="quiet" id="out" type="button" hidden>Sign out of Yoto</button></div>
+    <pre id="log" aria-label="What happened"></pre>
+  </details>
+  <footer>A personal tool that uses Yoto's official developer service. Not made by or affiliated with Yoto.</footer>
+</main>
 <script type="module">
-const CLIENT = 'tpc_bVski9XrTnx4RWnytpJVEP', LOGIN = 'https://login.yotoplay.com', AUD = 'https://api.yotoplay.com';
-const $ = (s) => document.querySelector(s), here = () => location.origin + location.pathname.replace(/index\.html?$/i, '');
-const get = (k) => { try { return JSON.parse(localStorage.getItem('yss.' + k)); } catch { return null; } }, set = (k, v) => localStorage.setItem('yss.' + k, JSON.stringify(v));
-const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), rnd = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
-const exp = (t) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp; } catch { return 0; } };
-const show = (h, p, b) => { $('#h').textContent = h; $('#p').textContent = p; $('#b').hidden = !b; };
-$('#b').onclick = async () => {
-  const verifier = rnd(48), state = rnd(18); sessionStorage.setItem('yss.pkce', JSON.stringify({ verifier, state, redirect: here() }));
-  const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  location.assign(LOGIN + '/authorize?' + new URLSearchParams({ audience: AUD, scope: 'user:content:manage offline_access', response_type: 'code', client_id: CLIENT, code_challenge: challenge, code_challenge_method: 'S256', redirect_uri: here(), state }));
-};
-const q = new URLSearchParams(location.search);
-if (q.has('code') || q.has('error')) {
-  const p = JSON.parse(sessionStorage.getItem('yss.pkce') || 'null'); sessionStorage.removeItem('yss.pkce'); history.replaceState(null, '', here());
-  if (q.get('error')) show('That did not work', q.get('error_description') || q.get('error'), true);
-  else if (!p || p.state !== q.get('state')) show('That did not work', 'Please sign in again.', true);
-  else {
-    const r = await fetch(LOGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CLIENT, code_verifier: p.verifier, code: q.get('code'), redirect_uri: p.redirect }) });
-    if (r.ok) { const j = await r.json(); set('tokens', { access: j.access_token, refresh: j.refresh_token || null, exp: exp(j.access_token) || Date.now() / 1000 + (j.expires_in || 3600) }); }
-    else show('That did not work', `Yoto answered ${r.status}. Please sign in again.`, true);
-  }
+/* ---- Pictures. The story page and the sender page both carry this same block. ---- */
+const COVER_W = 640, COVER_H = 1016;            // same shape as a Yoto card
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SVG_TAGS = new Set(['g', 'defs', 'path', 'circle', 'ellipse', 'rect', 'polygon', 'polyline', 'line', 'linearGradient', 'radialGradient', 'stop', 'clipPath']);
+const SVG_ATTRS = new Set(['id', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'd', 'points', 'width', 'height', 'transform', 'fill', 'fill-rule', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'offset', 'stop-color', 'stop-opacity', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'clip-path', 'clip-rule', 'clipPathUnits', 'href']);
+
+/** Keep only plain shapes and colours. Also copes with a drawing that is still being written. */
+function cleanSvg(raw) {
+  const at = String(raw || '').indexOf('<svg');
+  if (at < 0) return null;
+  const src = new DOMParser().parseFromString(raw.slice(at, at + 90000), 'text/html').querySelector('svg');
+  if (!src) return null;
+  const doc = document.implementation.createDocument(SVG_NS, 'svg');
+  let shapes = 0, left = 700;
+  const copy = (from, to) => {
+    for (const el of from.children) {
+      if (!SVG_TAGS.has(el.localName) || left-- <= 0) continue;
+      const n = doc.createElementNS(SVG_NS, el.localName);
+      for (const a of el.attributes) {
+        const name = a.name === 'xlink:href' ? 'href' : a.name, v = a.value.trim();
+        if (!SVG_ATTRS.has(name) || v.length > 12000) continue;
+        if (name === 'href' && !/^#[\w-]+$/.test(v)) continue;
+        if (/url\(/i.test(v) && !/^url\(\s*['"]?#[\w-]+['"]?\s*\)$/i.test(v)) continue;
+        n.setAttribute(name, v);
+      }
+      if (!['g', 'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath'].includes(el.localName)) shapes++;
+      to.appendChild(n);
+      copy(el, n);
+    }
+  };
+  const root = doc.documentElement;
+  const vb = (src.getAttribute('viewBox') || '').trim();
+  root.setAttribute('viewBox', /^-?[\d.]+[\s,]+-?[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+$/.test(vb) ? vb : `0 0 ${COVER_W} ${COVER_H}`);
+  root.setAttribute('width', COVER_W); root.setAttribute('height', COVER_H);
+  root.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+  copy(src, root);
+  return shapes ? { svg: new XMLSerializer().serializeToString(doc), shapes } : null;
 }
-if (get('tokens')) show('Connected to Yoto', 'You can leave this tab. The rest of the page is on its way.', false);
-</script></body></html>
+function loadImage(url) {
+  return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('That picture could not be opened.')); im.src = url; });
+}
+const luminance = (r, g, b) => { const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+
+/** art = { svg } or { jpg: data URL }. The title is printed over the calm top of the picture. */
+async function paintCover(canvas, art, title) {
+  const im = art ? await loadImage(art.jpg || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(art.svg)) : null;
+  try { await document.fonts.load('800 80px Grandstander', title || 'A'); } catch { /* falls back to a system font */ }
+  canvas.width = COVER_W; canvas.height = COVER_H;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#3a3f8f'; g.fillRect(0, 0, COVER_W, COVER_H);
+  if (im) {
+    const iw = im.naturalWidth || COVER_W, ih = im.naturalHeight || COVER_H, k = Math.max(COVER_W / iw, COVER_H / ih);
+    g.drawImage(im, (COVER_W - iw * k) / 2, (COVER_H - ih * k) / 2, iw * k, ih * k);
+  }
+  if (title) printTitle(g, title);
+  return canvas;
+}
+function wrapWords(g, words, max) {
+  const lines = []; let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (!cur || g.measureText(t).width <= max) cur = t; else { lines.push(cur); cur = w; } }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function printTitle(g, title) {
+  const words = String(title).trim().split(/\s+/), max = COVER_W - 96;
+  const font = (s) => { g.font = `800 ${s}px Grandstander, "Arial Rounded MT Bold", "Trebuchet MS", sans-serif`; };
+  let size = 104, lines;
+  for (; size > 40; size -= 4) {
+    font(size); lines = wrapWords(g, words, max);
+    if (lines.length <= 4 && lines.length * size <= 290 && lines.every((l) => g.measureText(l).width <= max)) break;
+  }
+  for (let w = max - 12; w > 160; w -= 12) {      // even out the lines
+    const t = wrapWords(g, words, w);
+    if (t.length > lines.length || t.some((l) => g.measureText(l).width > w)) break;
+    lines = t;
+  }
+  const top = 62, px = g.getImageData(48, top, max, Math.ceil(lines.length * size)).data;
+  let r = 0, gr = 0, b = 0, n = 0;
+  for (let i = 0; i < px.length; i += 4 * 97) { r += px[i]; gr += px[i + 1]; b += px[i + 2]; n++; }
+  r /= n; gr /= n; b /= n;
+  const dark = luminance(r, gr, b) > 0.36, mix = (v) => Math.round(dark ? v * 0.16 : v * 0.08 + 235);
+  g.fillStyle = `rgb(${mix(r)},${mix(gr)},${mix(b)})`;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  lines.forEach((l, i) => g.fillText(l, COVER_W / 2, top + size * 0.82 + i * size));
+}
+
+/** icon = { p: { a: '#rrggbb', … }, r: 16 strings of 16 characters }. A dot is an unlit pixel. */
+function checkIcon(o) {
+  const p = {}, colours = (o && (o.p || o.colors)) || {}, rows = (o && (o.r || o.rows)) || [];
+  for (const [k, v] of Object.entries(colours)) {
+    const m = String(v).trim().match(/^#([0-9a-f]{6})$/i);
+    if (k.length !== 1 || k === '.' || !m) continue;
+    const c = parseInt(m[1], 16);
+    if (luminance(c >> 16, (c >> 8) & 255, c & 255) > 0.012) p[k] = '#' + m[1].toLowerCase();   // near-black does not light up
+  }
+  if (!Array.isArray(rows) || Math.abs(rows.length - 16) > 1) return null;
+  let lit = 0;
+  const r = Array.from({ length: 16 }, (_, y) => {
+    let s = String(rows[y] ?? ''); if (Math.abs(s.length - 16) > 2) s = '';
+    s = s.padEnd(16, '.').slice(0, 16);
+    return [...s].map((c) => (p[c] ? (lit++, c) : '.')).join('');
+  });
+  return lit >= 24 ? { p, r } : null;
+}
+function paintIcon(canvas, icon) {
+  canvas.width = canvas.height = 16;
+  const g = canvas.getContext('2d');
+  icon.r.forEach((row, y) => [...row].forEach((c, x) => { if (icon.p[c]) { g.fillStyle = icon.p[c]; g.fillRect(x, y, 1, 1); } }));
+  return canvas;
+}
+/** The picture as it looks on a 16 by 16 light panel. */
+function paintPanel(canvas, icon) {
+  const S = 512, c = S / 16, g = canvas.getContext('2d');
+  canvas.width = canvas.height = S;
+  g.fillStyle = '#0c0b16'; g.fillRect(0, 0, S, S);
+  if (!icon) { g.fillStyle = '#1b1a2b'; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.beginPath(); g.arc((x + 0.5) * c, (y + 0.5) * c, c * 0.13, 0, 7); g.fill(); } return; }
+  const small = paintIcon(document.createElement('canvas'), icon);
+  g.globalAlpha = 0.34; g.drawImage(small, 0, 0, S, S); g.globalAlpha = 1;       // the soft glow between the lights
+  icon.r.forEach((row, y) => [...row].forEach((k, x) => {
+    const lit = icon.p[k];
+    g.fillStyle = lit || '#1b1a2b'; g.beginPath();
+    if (lit) g.roundRect(x * c + c * 0.09, y * c + c * 0.09, c * 0.82, c * 0.82, c * 0.24); else g.arc((x + 0.5) * c, (y + 0.5) * c, c * 0.1, 0, 7);
+    g.fill();
+  }));
+}
+/* ---- end of the shared block ---- */
+
+
+/* =========================================================================
+   Yoto Story Studio: takes a finished story and puts it on a Yoto card.
+   A story arrives in one of two ways:
+     1. from the story page in Claude, packed into the part of the address after "#s="
+     2. from Claude in Chrome, through YotoStudio.start({...}) at the end of this file
+   ========================================================================= */
+const CONFIG = {
+  clientId: 'tpc_bVski9XrTnx4RWnytpJVEP',           // public ID from dashboard.yoto.dev, not a secret
+  storyPage: '',
+  card: 'Story Card',                                // the playlist that collects the stories
+  mark: 'Stories from Yoto Story Studio.',
+};
+const API = 'https://api.yotoplay.com', LOGIN = 'https://login.yotoplay.com', LABS = 'https://labs.api.yotoplay.com/content/job';
+const VOICES = ['6WwXjDDEMyNmFG95zycZ', 'JBFqnCBsd6RMkjVDRZzb'];   // Eldrin; George (ElevenLabs retires George on 31 Dec 2026)
+const TRACK_MAX = 2900;                              // Yoto's narrator takes 3000 characters a track
+const LIMIT = { tracks: 100, seconds: 5 * 3600, bytes: 500e6 };     // per card, from Yoto's help pages
+const DEFAULT_ICON = 'yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q';
+const LOCAL_VOICE = 'bf_emma', LOCAL_SPEED = 0.92;
+const LIB = {
+  kokoro: 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js',
+  kokoroSri: 'sha384-suR1TeKe6Fe8fT0n/uTWoohnPJrp1zu3z0bj4VH2anmmq739wlmFSnMFJyMYszAC',
+  lame: 'https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.js',
+};
+
+/* ---------------- small helpers ---------------- */
+const $ = (s) => document.querySelector(s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const enc = new TextEncoder(), dec = new TextDecoder();
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem('yss.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('yss.' + k, JSON.stringify(v)); } catch { /* storage off or full */ } },
+  del(k) { try { localStorage.removeItem('yss.' + k); } catch { /* ignore */ } },
+};
+class Oops extends Error { constructor(code, message) { super(message); this.code = code; } }
+const b64url = (b) => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const jwtExp = (t) => { try { return JSON.parse(dec.decode(unb64url(t.split('.')[1]))).exp || 0; } catch { return 0; } };
+const hash = async (s) => b64url(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 22);
+const lines = [];
+function log(m) { lines.push(new Date().toTimeString().slice(0, 8) + '  ' + m); if (lines.length > 200) lines.shift(); $('#log').textContent = lines.join('\n'); }
+
+/* ---------------- signing in to Yoto (OAuth with PKCE, no secret on the page) ---------------- */
+let refreshing = null;
+const Auth = {
+  here: () => location.origin + location.pathname.replace(/index\.html?$/i, ''),
+  ok() { const t = store.get('tokens'); return !!(t && (t.refresh || (t.access && t.exp > Date.now() / 1000 + 30))); },
+  async signIn() {
+    const verifier = random(48), state = random(18);
+    sessionStorage.setItem('yss.pkce', JSON.stringify({ verifier, state, redirect: Auth.here() }));
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
+    location.assign(LOGIN + '/authorize?' + new URLSearchParams({ audience: API, scope: 'user:content:manage offline_access', response_type: 'code', client_id: CONFIG.clientId, code_challenge: challenge, code_challenge_method: 'S256', redirect_uri: Auth.here(), state }));
+  },
+  async comeBack() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    let p = null; try { p = JSON.parse(sessionStorage.getItem('yss.pkce')); sessionStorage.removeItem('yss.pkce'); } catch { /* handled below */ }
+    history.replaceState(null, '', Auth.here());
+    if (q.get('error')) throw new Oops('auth', 'Yoto did not sign you in: ' + (q.get('error_description') || q.get('error')));
+    if (!p || p.state !== q.get('state')) throw new Oops('auth', 'That sign-in did not match this page. Please sign in again.');
+    await Auth.token({ grant_type: 'authorization_code', code_verifier: p.verifier, code: q.get('code'), redirect_uri: p.redirect });
+    log('Signed in to Yoto.');
+  },
+  async token(form) {
+    let r;
+    try { r = await fetch(LOGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CONFIG.clientId, ...form }) }); }
+    catch { throw new Oops('network', 'Yoto could not be reached. Check the internet connection.'); }
+    if (!r.ok) {
+      if (r.status < 500) { store.del('tokens'); throw new Oops('signin', 'Yoto needs you to sign in again.'); }
+      throw new Oops('network', `Yoto's sign-in service had a problem (${r.status}).`);
+    }
+    const j = await r.json(), old = store.get('tokens') || {};
+    store.set('tokens', { access: j.access_token, refresh: j.refresh_token || old.refresh || null, exp: jwtExp(j.access_token) || Date.now() / 1000 + (j.expires_in || 3600) });
+    return j.access_token;
+  },
+  async access(force) {
+    const t = store.get('tokens');
+    if (!t) throw new Oops('signin', 'Sign in with your Yoto login to carry on.');
+    if (!force && t.access && t.exp > Date.now() / 1000 + 60) return t.access;
+    if (!t.refresh) { store.del('tokens'); throw new Oops('signin', 'Yoto needs you to sign in again.'); }
+    refreshing ||= Auth.token({ grant_type: 'refresh_token', refresh_token: t.refresh, audience: API }).finally(() => { refreshing = null; });
+    return refreshing;                                // refresh tokens are single use, so only one call at a time
+  },
+};
+
+/* ---------------- Yoto's service ---------------- */
+const Yoto = {
+  async call(path, { method = 'GET', json, body, type, base = API, soft = false } = {}) {
+    for (let go = 0; ; go++) {
+      const headers = { Authorization: 'Bearer ' + (await Auth.access(go === 1)), Accept: 'application/json' };
+      if (json !== undefined) headers['Content-Type'] = 'application/json'; else if (type) headers['Content-Type'] = type;
+      let r;
+      try { r = await fetch(base + path, { method, headers, body: json !== undefined ? JSON.stringify(json) : body, signal: AbortSignal.timeout(120000) }); }
+      catch (e) {                                     // Yoto hides a refused token as a network error, so try once with a new one
+        if (go === 0) { await sleep(400); continue; }
+        throw new Oops('network', 'Yoto could not be reached. Check the internet connection.');
+      }
+      if (r.status === 401 && go === 0) continue;
+      if (soft) return r;
+      if (!r.ok) throw new Oops('yoto', `Yoto said no to ${method} ${path.split('?')[0]} (${r.status}): ${(await r.text().catch(() => '')).slice(0, 200)}`);
+      return r.json().catch(() => ({}));
+    }
+  },
+  async mine() { return (await Yoto.call('/content/mine')).cards || []; },
+  async card(id) {                                    // null means it no longer exists
+    const r = await Yoto.call('/content/' + encodeURIComponent(id), { soft: true });
+    if (r.ok) return (await r.json()).card || null;
+    if ((r.status === 403 || r.status === 404) && !(await Yoto.mine()).some((c) => c.cardId === id)) return null;
+    throw new Oops('yoto', `Yoto would not open a playlist (${r.status}): ${(await r.text().catch(() => '')).slice(0, 200)}`);
+  },
+  async save(card) { const c = (await Yoto.call('/content', { method: 'POST', json: card })).card; if (!c?.cardId) throw new Oops('yoto', 'Yoto did not confirm the playlist.'); return c; },
+  async cover(blob) { return (await Yoto.call('/media/coverImage/user/me/upload?autoconvert=true&coverType=default', { method: 'POST', body: blob, type: 'image/jpeg' })).coverImage?.mediaUrl || null; },
+  async icon(blob) { return (await Yoto.call('/media/displayIcons/user/me/upload?autoConvert=false&filename=story', { method: 'POST', body: blob, type: 'image/png' })).displayIcon?.mediaId || null; },
+  async audio(blob, name) {
+    const up = (await Yoto.call('/media/transcode/audio/uploadUrl?filename=' + encodeURIComponent(name))).upload;
+    if (!up?.uploadId) throw new Oops('yoto', 'Yoto did not accept the audio.');
+    if (up.uploadUrl) { const r = await fetch(up.uploadUrl, { method: 'PUT', body: blob, headers: { 'Content-Type': 'audio/mpeg' } }).catch(() => null); if (!r?.ok) throw new Oops('network', 'The audio did not finish uploading.'); }
+    for (let t0 = Date.now(), wait = 900; Date.now() - t0 < 8 * 60000; wait = Math.min(wait * 1.4, 5000)) {
+      const r = await Yoto.call(`/media/upload/${encodeURIComponent(up.uploadId)}/transcoded?loudnorm=false`, { soft: true });
+      if (r.ok) { const t = (await r.json().catch(() => null))?.transcode; if (t?.transcodedSha256) return t; }
+      await sleep(wait);
+    }
+    throw new Oops('yoto', 'Yoto took too long to process the audio.');
+  },
+};
+
+/* ---------------- text ---------------- */
+const Text = {
+  tidy: (s) => String(s || '').replace(/\r\n?/g, '\n').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__|\*|`|~~)/g, '').replace(/\.{3,}/g, '…').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
+  stop: (s) => (/[.!?…]["'”’)]?$/.test(s) ? s : s + '.'),
+  paragraphs: (s) => s.split(/\n+/).map((p) => p.trim()).filter((p) => /[\p{L}\p{N}]/u.test(p)),
+  sentences: (p) => (p.replace(/\b(Mr|Mrs|Ms|Dr|St|Prof)\./g, '$1\u2024').match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/g) || [p]).map((s) => s.replace(/\u2024/g, '.').trim()).filter(Boolean),
+  pack(parts, max, glue) { const out = []; let cur = ''; for (const p of parts) { if (cur && cur.length + glue.length + p.length > max) { out.push(cur); cur = p; } else cur = cur ? cur + glue + p : p; } if (cur) out.push(cur); return out; },
+  /** One track if it fits; a long story becomes several, cut between paragraphs. */
+  tracks(title, text) {
+    const ps = [Text.stop(title), ...Text.paragraphs(text)].flatMap((p) => (p.length <= TRACK_MAX ? [p] : Text.pack(Text.sentences(p), TRACK_MAX, ' ')));
+    return Text.pack(ps, TRACK_MAX, '\n\n');
+  },
+};
+
+/* ---------------- backup narrator: Kokoro, running on this device. Only used if Yoto's own is unavailable. ---------------- */
+const Backup = {
+  worker: null,
+  main() {
+    let tts = null;
+    self.onmessage = async ({ data: m }) => {
+      try {
+        if (m.load) {
+          const r = await fetch(m.url, { integrity: m.sri, mode: 'cors', credentials: 'omit' }); if (!r.ok) throw new Error('voice library ' + r.status); await r.arrayBuffer();
+          const lib = await import(m.url);
+          tts = await lib.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: m.dtype, device: m.device, progress_callback: (p) => { if (p.total) self.postMessage({ file: p.file, loaded: p.loaded, total: p.total }); } });
+          self.postMessage({ ready: true });
+        } else { const a = await tts.generate(m.text, { voice: m.voice, speed: m.speed }); const x = new Float32Array(a.audio); self.postMessage({ x, sr: a.sampling_rate || 24000 }, [x.buffer]); }
+      } catch (e) { self.postMessage({ bad: (e && e.message) || String(e) }); }
+    };
+  },
+  ask(msg, onNote) { return new Promise((ok, no) => { Backup.worker.onerror = (e) => no(new Oops('voice', 'The backup voice stopped: ' + (e.message || 'unknown'))); Backup.worker.onmessage = ({ data: d }) => { if (d.bad) no(new Oops('voice', 'The backup voice stopped: ' + d.bad)); else if (d.file) onNote?.(d); else ok(d); }; Backup.worker.postMessage(msg); }); },
+  async start(say) {
+    if (Backup.worker) return;
+    const phone = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+    let gpu = false; try { gpu = !phone && !!(await navigator.gpu?.requestAdapter()); } catch { /* no graphics support */ }
+    for (const [device, dtype] of gpu ? [['webgpu', 'fp32'], ['wasm', 'q8']] : [['wasm', 'q8']]) {
+      Backup.worker = new Worker(URL.createObjectURL(new Blob([`(${Backup.main})()`.replace('(main()', '(function main()')], { type: 'text/javascript' })), { type: 'module' });
+      const files = {};
+      try { await Backup.ask({ load: true, url: LIB.kokoro, sri: LIB.kokoroSri, device, dtype }, (f) => { files[f.file] = f; const v = Object.values(files), t = v.reduce((n, x) => n + x.total, 0), l = v.reduce((n, x) => n + x.loaded, 0); if (t > 2e6) say(`Fetching the backup voice, ${Math.round(l / 1048576)} of ${Math.round(t / 1048576)} MB. This happens once.`, l / t * 0.3); }); log(`Backup voice ready (${device}).`); return; }
+      catch (e) { Backup.worker.terminate(); Backup.worker = null; log(e.message); if (device === 'wasm') throw e; }
+    }
+  },
+  trim(x, sr) { const w = Math.round(sr * 0.01), loud = (a, b) => { for (let i = a; i < b; i++) if (Math.abs(x[i]) > 0.004) return true; return false; }; let a = 0, b = x.length; while (a < b && !loud(a, Math.min(a + w, b))) a += w; while (b > a && !loud(Math.max(a, b - w), b)) b -= w; const k = Math.round(sr * 0.06); const y = x.slice(Math.max(0, a - k), Math.min(x.length, b + k)); const f = Math.min(144, y.length >> 1); for (let i = 0; i < f; i++) { y[i] *= i / f; y[y.length - 1 - i] *= i / f; } return y; },
+  async mp3(text, say) {
+    if (!window.__FAKE_VOICE__) await Backup.start(say);
+    const parts = []; let sr = 24000, done = 0; const quiet = (s) => parts.push(new Float32Array(Math.round(s * sr)));
+    quiet(0.5);
+    for (const p of Text.paragraphs(text)) {
+      for (const t of Text.pack(Text.sentences(p), 220, ' ')) {
+        const a = window.__FAKE_VOICE__ ? { x: new Float32Array(Math.max(2400, t.length * 200)).map((_, i) => 0.3 * Math.sin(i / 17)), sr: 24000 } : await Backup.ask({ text: t, voice: LOCAL_VOICE, speed: LOCAL_SPEED });
+        sr = a.sr; parts.push(Backup.trim(a.x, sr)); quiet(0.38); done += t.length; say(`Reading the story aloud with the backup voice, ${Math.round(done / text.length * 100)}%. Keep this page open.`, 0.3 + done / text.length * 0.7);
+      }
+      quiet(0.45);
+    }
+    quiet(1);
+    const n = parts.reduce((s, p) => s + p.length, 0), x = new Float32Array(n); let o = 0, peak = 0; for (const p of parts) { x.set(p, o); o += p.length; }
+    for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(x[i]));
+    const gain = peak ? Math.min(0.89 / peak, 4) : 1, pcm = new Int16Array(n); for (let i = 0; i < n; i++) pcm[i] = Math.max(-1, Math.min(1, x[i] * gain)) * 32767;
+    const lib = await import(LIB.lame), Enc = lib.Mp3Encoder || lib.default.Mp3Encoder, e = new Enc(1, sr, 96), out = [];
+    for (let i = 0; i < n; i += 36864) { const b = e.encodeBuffer(pcm.subarray(i, i + 36864)); if (b.length) out.push(new Uint8Array(b)); if (i % 1179648 === 0) await sleep(0); }
+    const end = e.flush(); if (end.length) out.push(new Uint8Array(end));
+    return { blob: new Blob(out, { type: 'audio/mpeg' }), seconds: n / sr };
+  },
+};
+
+/* ---------------- putting a story on Yoto ---------------- */
+const S = { stage: 'idle', message: '', pct: 0, busy: false, story: null, result: null, error: null };
+const media = (chapters) => { let duration = 0, fileSize = 0; for (const c of chapters) for (const t of c.tracks) { duration += Number(t.duration) || 0; fileSize += Number(t.fileSize) || 0; } return { duration: Math.round(duration), fileSize, readableFileSize: Math.round(fileSize / 104857.6) / 10, hasStreams: false }; };
+const ready = (c) => { const t = (c?.content?.chapters || []).flatMap((x) => x.tracks || []); return t.length > 0 && t.every((x) => /^yoto:#/.test(x.trackUrl || '')); };
+const refs = (tracks) => tracks.map((t) => t.trackUrl).join();
+
+async function pictures(job) {
+  if (job.art) return job.art;
+  step('art', 'Sending the pictures…', 4);
+  const art = { cover: null, icon: DEFAULT_ICON };
+  try {
+    const c = await paintCover(document.createElement('canvas'), job.jpg ? { jpg: job.jpg } : job.svg ? { svg: job.svg } : null, job.title);
+    art.cover = await Yoto.cover(await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92))); log('Cover sent.');
+  } catch (e) { if (e.code === 'signin') throw e; log('Cover left out: ' + e.message); }
+  if (job.icon) try {
+    const id = await Yoto.icon(await new Promise((ok) => paintIcon(document.createElement('canvas'), job.icon).toBlob(ok, 'image/png')));
+    if (id) { art.icon = 'yoto:#' + id; log('Player picture sent.'); }
+  } catch (e) { if (e.code === 'signin') throw e; log('Player picture left out: ' + e.message); }
+  job.art = art; store.set('job', job);
+  return art;
+}
+/** Yoto's own narrator: hand over the text, wait for the finished playlist. */
+async function yotoVoice(job, texts, art) {
+  if ((store.get('labsOff') || 0) > Date.now()) throw new Oops('labs', 'Yoto\'s narrator was not working earlier today.');
+  let last = null, run = job.run && Date.now() - job.run.at < 6 * 60000 ? job.run : null;      // a run from before a reload carries on
+  for (const voice of run ? VOICES.slice(Math.max(0, VOICES.indexOf(run.voice))) : VOICES) {
+    if (!run) {
+      const known = (await Yoto.mine()).map((c) => c.cardId);
+      const body = { title: job.title, content: { chapters: [{ key: '01', title: job.title, overlayLabel: '1', display: { icon16x16: art.icon }, tracks: texts.map((t, i) => ({ key: String(i + 1).padStart(2, '0'), title: job.title, trackUrl: t, type: 'elevenlabs', display: { icon16x16: art.icon } })) }] }, metadata: { title: job.title, description: CONFIG.mark, ...(art.cover ? { cover: { imageL: art.cover } } : {}) } };
+      const r = await Yoto.call('?voiceId=' + voice, { base: LABS, method: 'POST', json: body, soft: true });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { last = `${r.status} ${JSON.stringify(j).slice(0, 160)}`; log('Narrator refused: ' + last); continue; }
+      run = { id: j.job?.jobId || j.jobId || null, voice, known, at: Date.now() };
+      job.run = run; store.set('job', job); log(`Narrating (job ${run.id || 'without a number'}).`);
+    } else log('Carrying on with the recording already under way.');
+    const { id } = run, known = new Set(run.known), t0 = run.at; run = null;
+    while (Date.now() - t0 < 5 * 60000) {
+      await sleep(window.__FAST__ ? 60 : 3500);
+      const sec = Math.round((Date.now() - t0) / 1000);
+      step('voice', 'Recording the voice…', 12 + 60 * (1 - Math.exp(-sec / 40)));
+      let state = null;
+      if (id) try { const q = await Yoto.call('/' + encodeURIComponent(id), { base: LABS, soft: true }); if (q.ok) { const d = await q.json(); state = d.job || d; } } catch { /* the playlist check below still works */ }
+      if (state?.status === 'failed') { last = JSON.stringify(state).slice(0, 200); log('Narrator failed: ' + last); break; }
+      const direct = state?.cardId || state?.result?.cardId || state?.card?.cardId;
+      let hit = direct ? { cardId: direct } : null;
+      if (!hit) try { hit = (await Yoto.mine()).find((c) => !known.has(c.cardId) && String(c.title || '').trim() === job.title); } catch (e) { if (e.code === 'signin') throw e; }
+      if (hit) { const c = await Yoto.card(hit.cardId).catch(() => null); if (ready(c)) { delete job.run; return c; } }
+    }
+    last ||= 'it took longer than five minutes'; delete job.run;
+  }
+  store.set('labsOff', Date.now() + 12 * 3600e3);
+  throw new Oops('labs', 'Yoto\'s narrator is not available: ' + last);
+}
+async function ownVoice(job, texts, art) {
+  const tracks = [];
+  for (let i = 0; i < texts.length; i++) {
+    const at = (f) => 12 + 58 * ((i + f) / texts.length);
+    const { blob, seconds } = await Backup.mp3(texts[i], (m, f) => step('voice', m, at(f * 0.9)));
+    step('voice', 'Sending the recording to Yoto…', at(0.92));
+    const t = await Yoto.audio(blob, job.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.mp3'), info = t.transcodedInfo || {};
+    tracks.push({ key: String(i + 1).padStart(2, '0'), title: job.title, trackUrl: 'yoto:#' + t.transcodedSha256, type: 'audio', format: info.format || 'mp3', channels: info.channels || 'mono', duration: Math.round(info.duration || seconds), fileSize: info.fileSize || blob.size, overlayLabel: '1', display: { icon16x16: art.icon } });
+  }
+  return Yoto.save({ title: job.title, content: { chapters: [{ key: '01', title: job.title, overlayLabel: '1', tracks, display: { icon16x16: art.icon } }] }, metadata: { description: CONFIG.mark, media: media([{ tracks }]), ...(art.cover ? { cover: { imageL: art.cover } } : {}) } });
+}
+/** The story's own playlist. If only the pictures or title changed, the recording is kept. */
+async function storyPlaylist(job, art) {
+  const words = await hash(job.title + '\n' + job.text), sent = store.get('sent', {}), old = sent[job.id];
+  let c = old && old.words === words ? await Yoto.card(old.cardId) : null;
+  if (ready(c)) log('Kept the recording made earlier.');
+  else {
+    step('voice', 'Recording the voice…', 12);
+    const texts = Text.tracks(job.title, job.text);
+    try { c = await yotoVoice(job, texts, art); }
+    catch (e) { if (e.code !== 'labs' && e.code !== 'yoto') throw e; log(e.message + ' Using the backup voice.'); c = await ownVoice(job, texts, art); }
+  }
+  const wasIn = old && old.words !== words ? old.cardId : null;       // the text changed: this recording replaces that one
+  for (const ch of c.content.chapters) { ch.title = job.title; ch.display = { ...ch.display, icon16x16: art.icon }; for (const t of ch.tracks) { t.title = job.title; t.display = { ...t.display, icon16x16: art.icon }; } }
+  c.title = job.title;
+  c.metadata = { ...c.metadata, description: CONFIG.mark, media: { ...c.metadata?.media, ...media(c.content.chapters) } };
+  if (art.cover) c.metadata.cover = { ...c.metadata.cover, imageL: art.cover };
+  const saved = await Yoto.save(c);
+  sent[job.id] = { cardId: saved.cardId, words, at: Date.now() };
+  store.set('sent', Object.fromEntries(Object.entries(sent).sort((a, b) => b[1].at - a[1].at).slice(0, 150)));
+  return { card: ready(saved) ? saved : c, cardId: saved.cardId, replaces: wasIn, fresh: !old };
+}
+/** One card collects every story, newest first, so it only has to be linked once. */
+async function addToStoryCard(job, story, art) {
+  step('card', 'Putting it on the card…', 86);
+  const wanted = store.get('dest'), tracks = story.card.content.chapters.flatMap((c) => c.tracks).map((t, i) => ({ ...t, key: String(i + 1).padStart(2, '0'), title: job.title }));
+  const key = 's' + story.cardId, mineRef = refs(tracks);
+  let id = wanted;
+  if (!id) id = (await Yoto.mine()).filter((c) => new RegExp(`^${CONFIG.card}( \\d+)?$`).test(String(c.title || '').trim())).sort((a, b) => String(b.title).localeCompare(String(a.title), 'en', { numeric: true }))[0]?.cardId;
+  let card = id ? await Yoto.card(id) : null;
+  if (id && !card) { store.del('dest'); log('That playlist is gone, so a new one is made.'); }
+  const chapter = { key, title: job.title, tracks, display: { icon16x16: art.icon } };
+  let list = card?.content?.chapters || [];
+  const at = list.findIndex((c) => c.key === key || c.key === 's' + story.replaces || refs(c.tracks || []) === mineRef);
+  if (at >= 0) list[at] = { ...list[at], ...chapter }; else list = [chapter, ...list];
+  const m = media(list), count = list.reduce((n, c) => n + c.tracks.length, 0);
+  let made = !card;
+  if (card && at < 0 && (count > LIMIT.tracks || m.duration > LIMIT.seconds || m.fileSize > LIMIT.bytes)) { made = true; list = [chapter]; card = { title: `${CONFIG.card} ${(Number(String(card.title).match(/ (\d+)$/)?.[1]) || 1) + 1}` }; store.del('dest'); log('The card was full, so a new one is started.'); }
+  list = list.map((c, i) => ({ ...c, overlayLabel: String(i + 1), tracks: c.tracks.map((t) => ({ ...t, overlayLabel: String(i + 1) })) }));
+  const out = card || { title: CONFIG.card };
+  out.content = { playbackType: 'linear', ...out.content, chapters: list, config: { ...out.content?.config, resumeTimeout: 7200 } };   // after two hours the card starts at the newest story
+  out.metadata = { ...out.metadata, description: out.metadata?.description || CONFIG.mark, media: { ...out.metadata?.media, ...media(list) } };
+  if (art.cover) out.metadata.cover = { ...out.metadata.cover, imageL: art.cover };
+  const saved = await Yoto.save(out);
+  return { cardId: saved.cardId, name: saved.title || out.title, made, stories: list.length, replaced: at >= 0 };
+}
+async function send(job) {
+  if (S.busy) throw new Oops('busy', 'A story is already on its way.');
+  S.busy = true; S.error = null; S.result = null; S.story = job; store.set('job', job); draw(); keepAwake(true);
+  try {
+    await Auth.access();
+    const art = await pictures(job);
+    const story = await storyPlaylist(job, art);
+    const own = job.dest === 'own', on = own ? { cardId: story.cardId, name: job.title, made: story.fresh, stories: 1, replaced: !story.fresh } : await addToStoryCard(job, story, art);
+    const seconds = media(story.card.content.chapters).duration;
+    S.result = { title: job.title, playlist: on.name, cardId: on.cardId, storyCardId: story.cardId, stories: on.stories, replaced: !!on.replaced, needsLinking: !!on.made, seconds };
+    store.del('job'); log(`Done. “${job.title}” is on ${on.name}, ${Math.round(seconds)} seconds long.`);
+    step('done', '', 100);
+  } catch (e) {
+    S.error = { code: e.code || 'problem', message: e.message || String(e) };
+    log('Stopped: ' + S.error.message); S.stage = 'error'; if (!e.code) console.error(e);
+  } finally { S.busy = false; keepAwake(false); draw(); }
+}
+let lock = null;
+async function keepAwake(on) { try { if (on) lock = await navigator.wakeLock?.request('screen'); else { await lock?.release(); lock = null; } } catch { /* not available */ } }
+
+/* ---------------- stories that arrive in the address ---------------- */
+const newId = () => random(9);
+function checkJob(o) {
+  const text = Text.tidy(o.text), title = Text.tidy(o.title).replace(/\n/g, ' ').slice(0, 100);
+  if (!title) throw new Oops('story', 'The story has no title.');
+  if (text.split(/\s+/).length < 15) throw new Oops('story', 'The story is missing or too short.');
+  if (text.length > 60000) throw new Oops('story', 'The story is too long for one go. Split it in two.');
+  const art = o.svg ? cleanSvg(o.svg) : null;
+  return { id: String(o.id || newId()).slice(0, 40), title, text, svg: art?.svg || null, jpg: /^data:image\/(jpeg|png|webp);base64,/.test(o.jpg || '') ? o.jpg : null, icon: checkIcon(o.icon), dest: o.dest === 'own' ? 'own' : 'card' };
+}
+async function unpack(code) {
+  let bytes = unb64url(code);
+  if (bytes[0] !== 0x7b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  const env = JSON.parse(dec.decode(bytes)), p = JSON.parse(env.p);
+  let from = null;                                    // the story page signs what it sends, so a stranger's link cannot fill your card by itself
+  if (env.k && env.g) try {
+    const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: env.k[0], y: env.k[1] }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    if (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64url(env.g), enc.encode(env.p))) from = env.k.join('.');
+  } catch { /* treated as unsigned */ }
+  return { job: checkJob({ id: p.id, title: p.t, text: p.x, svg: p.s, jpg: p.j, icon: p.i, dest: p.d }), from };
+}
+
+/* ---------------- what is on screen ---------------- */
+function step(stage, message, pct) { S.stage = stage; if (message != null) S.message = message; if (pct != null) S.pct = pct; draw(); }
+let ask = null, painted = null, showHow = false;
+async function drawArt(job) {
+  const has = !!job; $('#art').hidden = !has; if (!has) return;
+  const k = job.id + (job.svg || job.jpg || '').length + JSON.stringify(job.icon) + job.title; if (painted === k) return; painted = k;
+  $('#panel').hidden = !job.icon; if (job.icon) paintPanel($('#panel'), job.icon);
+  try { await paintCover($('#cover'), job.jpg ? { jpg: job.jpg } : job.svg ? { svg: job.svg } : null, job.title); } catch { await paintCover($('#cover'), null, job.title); }
+}
+function draw() {
+  const job = S.story, r = S.result, on = Auth.ok(), go = $('#go');
+  drawArt(job);
+  const put = (h, p) => { if ($('#title').textContent !== h) $('#title').textContent = h; if ($('#say').textContent !== p) $('#say').textContent = p; };
+  let button = null, link = false, read = false;
+  if (S.busy) put(job.title, S.message);
+  else if (r) { put(job.title, r.replaced ? `The new version is on ${r.playlist}.` : `It's on ${r.playlist}.`); if (!r.needsLinking) $('#say').textContent += ' Take the card out of the player and put it back in to hear it.'; link = r.needsLinking; }
+  else if (S.error && S.error.code !== 'signin') { put(job ? job.title : 'That did not work', S.error.message); button = job ? ['Try again', () => send(job)] : on ? null : ['Sign in with Yoto', Auth.signIn]; }
+  else if (!on) { put(job ? job.title : 'Connect your Yoto', (S.error ? S.error.message + ' ' : '') + (job ? 'Sign in with your Yoto login and this story goes straight on. You do this once on each device.' : 'Sign in with your Yoto login. You do this once on each device.')); button = ['Sign in with Yoto', Auth.signIn]; }
+  else if (ask) { put(job.title, 'Put this story on your card? You are asked only the first time a story page sends you something.'); button = ['Yes, put it on', () => { const k = ask; ask = null; if (k !== 'unsigned') store.set('pages', [...new Set([...store.get('pages', []), k])]); send(job); }]; read = true; }
+  else if (job) { put(job.title, 'This one has not been sent yet.'); button = ['Put it on my card', () => send(job)]; }
+  else put('Connected to Yoto', 'Stories you send from the story page land here and go straight on your card.');
+  go.hidden = !button; if (button) { go.textContent = button[0]; go.onclick = button[1]; }
+  $('#track').hidden = !S.busy; $('#fill').style.width = S.pct + '%';
+  $('#how').hidden = !r || link || showHow; $('#link').hidden = !(link || (r && showHow)); if (r) $('#link-name').textContent = r.playlist;
+  $('#read').hidden = !read; if (read) $('#text').textContent = job.text;
+  $('#more').hidden = S.busy || !CONFIG.storyPage || (!r && !!job) || !on; $('#more').href = CONFIG.storyPage; $('#more').textContent = r ? 'Make another story' : 'Make a story';
+  $('#out').hidden = !on;
+}
+$('#how').onclick = () => { showHow = true; draw(); };
+$('#out').onclick = () => { store.del('tokens'); S.result = null; draw(); };
+$('#dest').onchange = (e) => { if (e.target.value) store.set('dest', e.target.value); else store.del('dest'); };
+$('#settings').ontoggle = async () => {
+  if (!$('#settings').open || !Auth.ok() || $('#dest').options.length > 1) return;
+  try { for (const c of await Yoto.mine()) $('#dest').add(new Option(c.title || c.cardId, c.cardId)); $('#dest').value = store.get('dest') || ''; } catch { /* the default stays */ }
+};
+addEventListener('beforeunload', (e) => { if (S.busy) e.preventDefault(); });
+
+/* ---------------- for Claude in Chrome ---------------- */
+window.YotoStudio = Object.freeze({
+  version: '2.0.0',
+  help: () => `YotoStudio.start({ title, text, svg, icon, dest, id })
+  title  spoken first and printed on the cover
+  text   the story. A blank line between paragraphs, no headings or lists.
+  svg    cover drawing as one <svg viewBox="0 0 640 1016">, plain shapes only, no lettering, calm top third
+  icon   16x16 picture for the player: { colors: { a: "#rrggbb" }, rows: [16 strings of 16 characters] }, "." is unlit
+  dest   "card" (default: joins Story Card) or "own" (its own playlist)
+  id     any short name. Send the same id again to replace that story, for example with new pictures.
+Returns "started" and the id. Then poll YotoStudio.state() every 10 s until stage is "done" or "error".
+If signedIn is false, the person presses "Sign in with Yoto" themselves. No screenshots needed.`,
+  state: () => ({ stage: S.stage, busy: S.busy, message: S.message, pct: Math.round(S.pct), signedIn: Auth.ok(), story: S.story && { id: S.story.id, title: S.story.title }, result: S.result, error: S.error, log: lines.slice(-6) }),
+  start: (o = {}) => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); const job = checkJob(o); if (o.svg && !job.svg) throw new Oops('story', 'The cover drawing could not be read as SVG.'); if (o.icon && !job.icon) throw new Oops('story', 'The icon must be 16 rows of 16 characters with #rrggbb colours.'); ask = null; S.result = null; S.error = null; send(job); return { started: true, id: job.id }; },
+});
+
+/* ---------------- start ---------------- */
+(async () => {
+  const code = location.hash.match(/^#s=([\w-]+)/)?.[1];
+  if (code) {
+    history.replaceState(null, '', location.pathname + location.search);
+    try { const { job, from } = await unpack(code); store.set('job', job); S.story = job; if (!from || !store.get('pages', []).includes(from)) { ask = from || 'unsigned'; store.set('ask', ask); } else store.del('ask'); }
+    catch (e) { S.error = { code: 'story', message: e.code ? e.message : 'That link is incomplete. Send the story again from the story page.' }; }
+  } else { S.story = store.get('job'); ask = S.story ? store.get('ask') : null; }
+  try { await Auth.comeBack(); } catch (e) { S.error = { code: e.code === 'signin' ? 'signin' : 'auth', message: e.message }; }
+  if (!ask) store.del('ask');
+  draw();
+  if (S.story && !ask && !S.error && Auth.ok()) send(S.story);
+})();
+</script>
+</body>
+</html>
