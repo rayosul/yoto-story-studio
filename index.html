@@ -1,1 +1,29 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Yoto Story Studio</title><p style="font:18px system-ui;margin:3rem">Being set up.</p></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Yoto Story Studio</title>
+<style>body{margin:0;background:#8ea2ff;color:#14143c;font:18px/1.5 system-ui,sans-serif;display:grid;min-height:100vh;place-items:center}main{max-width:26rem;padding:2rem}h1{font-size:2.2rem;line-height:1.1;margin:0 0 .6rem}button{font:700 1.1rem system-ui;padding:.9rem 1.4rem;border:0;border-radius:14px;background:#d8311b;color:#fff;cursor:pointer}</style></head>
+<body><main><h1 id="h">Connect your Yoto</h1><p id="p">Sign in with your Yoto login. You do this once on each device.</p><button id="b">Sign in with Yoto</button></main>
+<script type="module">
+const CLIENT = 'tpc_bVski9XrTnx4RWnytpJVEP', LOGIN = 'https://login.yotoplay.com', AUD = 'https://api.yotoplay.com';
+const $ = (s) => document.querySelector(s), here = () => location.origin + location.pathname.replace(/index\.html?$/i, '');
+const get = (k) => { try { return JSON.parse(localStorage.getItem('yss.' + k)); } catch { return null; } }, set = (k, v) => localStorage.setItem('yss.' + k, JSON.stringify(v));
+const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), rnd = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
+const exp = (t) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp; } catch { return 0; } };
+const show = (h, p, b) => { $('#h').textContent = h; $('#p').textContent = p; $('#b').hidden = !b; };
+$('#b').onclick = async () => {
+  const verifier = rnd(48), state = rnd(18); sessionStorage.setItem('yss.pkce', JSON.stringify({ verifier, state, redirect: here() }));
+  const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location.assign(LOGIN + '/authorize?' + new URLSearchParams({ audience: AUD, scope: 'user:content:manage offline_access', response_type: 'code', client_id: CLIENT, code_challenge: challenge, code_challenge_method: 'S256', redirect_uri: here(), state }));
+};
+const q = new URLSearchParams(location.search);
+if (q.has('code') || q.has('error')) {
+  const p = JSON.parse(sessionStorage.getItem('yss.pkce') || 'null'); sessionStorage.removeItem('yss.pkce'); history.replaceState(null, '', here());
+  if (q.get('error')) show('That did not work', q.get('error_description') || q.get('error'), true);
+  else if (!p || p.state !== q.get('state')) show('That did not work', 'Please sign in again.', true);
+  else {
+    const r = await fetch(LOGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CLIENT, code_verifier: p.verifier, code: q.get('code'), redirect_uri: p.redirect }) });
+    if (r.ok) { const j = await r.json(); set('tokens', { access: j.access_token, refresh: j.refresh_token || null, exp: exp(j.access_token) || Date.now() / 1000 + (j.expires_in || 3600) }); }
+    else show('That did not work', `Yoto answered ${r.status}. Please sign in again.`, true);
+  }
+}
+if (get('tokens')) show('Connected to Yoto', 'You can leave this tab. The rest of the page is on its way.', false);
+</script></body></html>
