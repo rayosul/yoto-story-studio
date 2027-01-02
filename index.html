@@ -691,7 +691,7 @@ addEventListener('beforeunload', (e) => { if (S.busy) e.preventDefault(); });
 
 /* ---------------- for Claude in Chrome ---------------- */
 window.YotoStudio = Object.freeze({
-  version: '2.2.0',
+  version: '2.2.1',
   help: () => `YotoStudio.start({ title, text, svg, icon, dest, id, voice, was })
   title  spoken first and printed on the cover
   text   the story. A blank line between paragraphs, no headings or lists.
@@ -702,7 +702,7 @@ window.YotoStudio = Object.freeze({
   voice  who reads it: ${VOICES.map((v) => v.name).join(', ')}. The first is used if you leave it out.
   was    the title it has on the card now. Needed to replace a story that was sent from another device.
   keep   true: leave the cover on Yoto as it is when no svg is given.
-YotoStudio.stories() lists what is on the card. YotoStudio.recording(title) gives the sound files. YotoStudio.remove(id) deletes a playlist this page made: ask the person first. All three are promises.
+YotoStudio.stories() lists what is on the card. YotoStudio.recording(title) gives the sound files and YotoStudio.pictures(title) the pictures. YotoStudio.remove(id) deletes a playlist this page made: ask the person first. All are promises.
 Returns "started" and the id. Then poll YotoStudio.state() every 10 s until stage is "done" or "error".
 If signedIn is false, the person presses "Sign in with Yoto" themselves. No screenshots needed.`,
   state: () => ({ stage: S.stage, busy: S.busy, message: S.message, pct: Math.round(S.pct), signedIn: Auth.ok(), story: S.story && { id: S.story.id, title: S.story.title }, result: S.result, error: S.error, log: lines.slice(-6) }),
@@ -710,6 +710,13 @@ If signedIn is false, the person presses "Sign in with Yoto" themselves. No scre
   hearVoices: () => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); S.view = 'voices'; S.result = null; samples(); return { started: true }; },
   stories: async () => { const out = []; for (const c of storyCards(await Yoto.mine())) for (const x of (await Yoto.card(c.cardId))?.content?.chapters || []) out.push({ title: x.title, seconds: media([x]).duration, card: c.title, key: x.key }); return out; },
   recording: async (name) => { const mine = await Yoto.mine(), is = (c) => c.cardId === name || plain(c.title) === plain(name); for (const c of [...mine.filter(is), ...storyCards(mine)]) { const full = await Yoto.playable(c.cardId), ts = is(c) ? tracksOf(full) : full.content.chapters.find((x) => plain(x.title) === plain(name))?.tracks || []; if (ts.length) return Promise.all(ts.map(async (t) => (await fetch(t.trackUrl)).blob())); } return []; },
+  pictures: async (name) => {                         // the cover as a picture file, and the player picture as rows of lights
+    const mine = await Yoto.mine(), is = (c) => plain(c.title) === plain(name); let ch = null, cover = mine.find((c) => is(c) && c.metadata?.cover?.imageL)?.metadata.cover.imageL || null;
+    for (const c of [...storyCards(mine), ...mine.filter(is)]) { const full = await Yoto.playable(c.cardId); ch ||= is(c) ? full.content.chapters[0] : full.content.chapters.find(is); if (is(c)) cover ||= full.metadata?.cover?.imageL; if (ch) break; }
+    let url = ch?.display?.icon16x16 || '', icon = null; if (url.startsWith('yoto:#')) url = (await Yoto.call('/media/displayIcons/user/me')).displayIcons?.find((x) => x.mediaId === url.slice(6))?.url || '';
+    if (/^https:/.test(url)) { const b = await createImageBitmap(await (await fetch(url)).blob()), c = document.createElement('canvas'), g = c.getContext('2d'), p = {}, r = []; c.width = c.height = 16; g.imageSmoothingEnabled = false; g.drawImage(b, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data, key = {}; for (let y = 0; y < 16; y++) { let row = ''; for (let x = 0; x < 16; x++) { const i = (y * 16 + x) * 4, h = '#' + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); if (d[i + 3] < 128) { row += '.'; continue; } if (!key[h]) { key[h] = String.fromCharCode(97 + Object.keys(key).length % 26); p[key[h]] = h; } row += key[h]; } r.push(row); } icon = { p, r }; }
+    return { icon, cover: cover ? await fetch(cover).then((r) => r.blob()).catch(() => null) : null };
+  },
   remove: async (id) => { const c = (await Yoto.mine()).find((x) => x.cardId === id); if (!c || c.metadata?.description !== CONFIG.mark || storyCards([c]).length) throw new Oops('story', 'Only a playlist that this page made can be removed here, and never a Story Card.'); return Yoto.remove(id); },
   start: (o = {}) => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); const job = checkJob(o); if (o.svg && !job.svg) throw new Oops('story', 'The cover drawing could not be read as SVG.'); if (o.icon && !job.icon) throw new Oops('story', 'The icon must be 16 rows of 16 characters with #rrggbb colours.'); if (o.voice && !job.voice) throw new Oops('story', 'There is no such voice. Choose one of: ' + VOICES.map((v) => v.name).join(', ') + '.'); ask = null; S.view = 'story'; S.result = null; S.error = null; send(job); return { started: true, id: job.id }; },
 });
