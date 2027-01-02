@@ -29,6 +29,11 @@ button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{
 .note{background:var(--paper);border-radius:18px;padding:18px 20px;margin:18px 0}
 .note h2{font:700 21px/1.2 Grandstander,"Trebuchet MS",sans-serif;margin:0 0 8px}
 ol{margin:0;padding-left:1.3em}li{margin:6px 0}
+#voices{display:grid;gap:10px;margin:18px 0}
+#voices button{justify-content:flex-start;gap:14px;text-align:left;background:var(--paper);color:var(--ink)}
+#voices button[aria-pressed=true]{background:var(--ink);color:var(--ground)}
+#voices svg{flex:none;width:26px;height:26px;fill:currentColor}
+#voices span span{display:block;font:16px/1.3 Andika,"Segoe UI",system-ui,sans-serif}
 details{margin-top:30px;border-top:2px solid color-mix(in srgb,var(--ink) 22%,transparent);padding-top:12px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
 select{font:16px Andika,system-ui,sans-serif;width:100%;min-height:46px;border-radius:12px;border:0;padding:8px 12px;background:var(--paper);color:var(--ink)}
@@ -46,6 +51,7 @@ a{color:inherit}
   <h1 id="title" aria-live="polite">Yoto Story Studio</h1>
   <p id="say" aria-live="polite">One moment…</p>
   <div id="track" hidden><div id="fill"></div></div>
+  <div id="voices" hidden></div>
   <div class="row"><button id="go" type="button" hidden></button><a class="btn quiet" id="more" hidden>Make another story</a><button class="quiet" id="how" type="button" hidden>How to link a card</button></div>
   <section class="note" id="link" hidden>
     <h2>Link a card, first time only</h2>
@@ -194,6 +200,20 @@ function paintPanel(canvas, icon) {
 }
 /* ---- end of the shared block ---- */
 
+/* ---- Narrators on Yoto's own text-to-speech. "keeps": ElevenLabs says these stay for good. The others belong to the people who made them. ---- */
+const VOICES = [
+  { id: '6WwXjDDEMyNmFG95zycZ', name: 'Eldrin', who: 'British man, deep', keeps: true },
+  { id: '22N9cF8z0o7y23njdyaY', name: 'Florence', who: 'British woman, gentle', keeps: true },
+  { id: 'Yg7BKOYPrU9JNQAHZV3V', name: 'Jemmy', who: 'Irish man, gentle' },
+  { id: 'rdEILoSxdT6xKDZ56abJ', name: 'Isla', who: 'Irish woman, soft' },
+  { id: '3Q0HiHNecynsdqicntLT', name: 'Clare', who: 'Irish woman, warm' },
+  { id: 'tEo3d4j7gzVojBL5Z4Pt', name: 'Cormac', who: 'Irish man, storyteller' },
+  { id: 'OZ0L6eISlOejga3XjDFt', name: 'Talia', who: 'American woman, warm', keeps: true },
+  { id: '8dEUmyPMdDdK91vboYih', name: 'Sawyer', who: 'American man, deep', keeps: true },
+  { id: 'jSuBIjxMKhqIfb0wCK1F', name: 'Baxter', who: 'Australian man, calm', keeps: true },
+];
+const findVoice = (v) => VOICES.find((x) => x.id === v || x.name.toLowerCase() === String(v || '').trim().toLowerCase()) || null;
+
 
 /* =========================================================================
    Yoto Story Studio: takes a finished story and puts it on a Yoto card.
@@ -208,7 +228,7 @@ const CONFIG = {
   mark: 'Stories from Yoto Story Studio.',
 };
 const API = 'https://api.yotoplay.com', LOGIN = 'https://login.yotoplay.com', LABS = 'https://labs.api.yotoplay.com/content/job';
-const VOICES = ['6WwXjDDEMyNmFG95zycZ', 'JBFqnCBsd6RMkjVDRZzb'];   // Eldrin; George (ElevenLabs retires George on 31 Dec 2026)
+const STAND_INS = VOICES.filter((v) => v.keeps).slice(0, 2).map((v) => v.id);      // tried in turn if the chosen voice is not available
 const TRACK_MAX = 2900;                              // Yoto's narrator takes 3000 characters a track
 const LIMIT = { tracks: 100, seconds: 5 * 3600, bytes: 500e6 };     // per card, from Yoto's help pages
 const DEFAULT_ICON = 'yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q';
@@ -314,6 +334,9 @@ const Yoto = {
     throw new Oops('yoto', `Yoto would not open a playlist (${r.status}): ${(await r.text().catch(() => '')).slice(0, 200)}`);
   },
   async save(card) { const c = (await Yoto.call('/content', { method: 'POST', json: card })).card; if (!c?.cardId) throw new Oops('yoto', 'Yoto did not confirm the playlist.'); return c; },
+  async remove(id) { try { return (await Yoto.call('/content/' + encodeURIComponent(id), { method: 'DELETE', soft: true })).ok; } catch { return false; } },
+  /** The same playlist with addresses this page can play. They stop working after a while. */
+  async playable(id) { return (await Yoto.call('/content/' + encodeURIComponent(id) + '?playable=true&signingType=s3')).card; },
   async cover(blob) { return (await Yoto.call('/media/coverImage/user/me/upload?autoconvert=true&coverType=default', { method: 'POST', body: blob, type: 'image/jpeg' })).coverImage?.mediaUrl || null; },
   async icon(blob) { return (await Yoto.call('/media/displayIcons/user/me/upload?autoConvert=false&filename=story', { method: 'POST', body: blob, type: 'image/png' })).displayIcon?.mediaId || null; },
   async audio(blob, name) {
@@ -395,10 +418,12 @@ const Backup = {
 };
 
 /* ---------------- putting a story on Yoto ---------------- */
-const S = { stage: 'idle', message: '', pct: 0, busy: false, story: null, result: null, error: null };
+const S = { stage: 'idle', message: '', pct: 0, busy: false, story: null, result: null, error: null, view: 'story' };
 const media = (chapters) => { let duration = 0, fileSize = 0; for (const c of chapters) for (const t of c.tracks) { duration += Number(t.duration) || 0; fileSize += Number(t.fileSize) || 0; } return { duration: Math.round(duration), fileSize, readableFileSize: Math.round(fileSize / 104857.6) / 10, hasStreams: false }; };
 const ready = (c) => { const t = (c?.content?.chapters || []).flatMap((x) => x.tracks || []); return t.length > 0 && t.every((x) => /^yoto:#/.test(x.trackUrl || '')); };
 const refs = (tracks) => tracks.map((t) => t.trackUrl).join();
+const tracksOf = (c) => (c?.content?.chapters || []).flatMap((x) => x.tracks || []);
+const plain = (t) => Text.tidy(t).replace(/\s+/g, ' ').toLowerCase();
 
 async function pictures(job) {
   if (job.art) return job.art;
@@ -418,31 +443,41 @@ async function pictures(job) {
 /** Yoto's own narrator: hand over the text, wait for the finished playlist. */
 async function yotoVoice(job, texts, art) {
   if ((store.get('labsOff') || 0) > Date.now()) throw new Oops('labs', 'Yoto\'s narrator was not working earlier today.');
-  let last = null, run = null;
+  let run = null; const order = [...new Set([job.voice || VOICES[0].id, ...STAND_INS])];
   if (job.run) { const st = await jobState(job.run.id); if (st && st.status !== 'failed') run = job.run; else delete job.run; }
-  for (const voice of run ? VOICES.slice(Math.max(0, VOICES.indexOf(run.voice))) : VOICES) {
-    if (!run) {
-      const known = (await Yoto.mine()).map((c) => c.cardId);
-      const body = { title: job.title, content: { chapters: [{ key: '01', title: job.title, overlayLabel: '1', display: { icon16x16: art.icon }, tracks: texts.map((t, i) => ({ key: String(i + 1).padStart(2, '0'), title: job.title, trackUrl: t, type: 'elevenlabs', display: { icon16x16: art.icon } })) }] }, metadata: { title: job.title, description: CONFIG.mark, ...(art.cover ? { cover: { imageL: art.cover } } : {}) } };
-      const r = await Yoto.call('?voiceId=' + voice, { base: LABS, method: 'POST', json: body, soft: true });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { last = `${r.status} ${JSON.stringify(j).slice(0, 160)}`; log('Narrator refused: ' + last); continue; }
-      job.run = run = { id: j.job?.jobId || j.jobId || null, voice, known }; store.set('job', job); log(`Narrating (job ${run.id || 'without a number'}).`);
-    } else log('Carrying on with the recording already under way.');
-    const { id } = run, known = new Set(run.known); run = null;
-    for (let t0 = Date.now(), n = 0; Date.now() - t0 < 5 * 60000; n++) {
-      if (n || !job.run) await sleep(window.__FAST__ ? 60 : 3000);
-      step('voice', 'Recording the voice…', 12 + 66 * (1 - Math.exp((t0 - Date.now()) / 40000)));
-      const st = await jobState(id);
-      if (st?.status === 'failed') { last = JSON.stringify(st).slice(0, 200); log('Narrator failed: ' + last); break; }
-      let hit = st?.result?.cardId || null;
-      if (!hit && (!st || st.status === 'completed')) hit = (await Yoto.mine()).find((c) => !known.has(c.cardId) && String(c.title || '').trim() === job.title)?.cardId;
-      if (hit) { const c = await Yoto.card(hit); if (ready(c)) { delete job.run; return fillTimes(c, texts); } }
-    }
-    last ||= 'it took longer than five minutes'; delete job.run;
+  const body = { title: job.title, content: { chapters: [{ key: '01', title: job.title, overlayLabel: '1', display: { icon16x16: art.icon }, tracks: texts.map((t, i) => ({ key: String(i + 1).padStart(2, '0'), title: job.title, trackUrl: t, type: 'elevenlabs', display: { icon16x16: art.icon } })) }] }, metadata: { title: job.title, description: CONFIG.mark, ...(art.cover ? { cover: { imageL: art.cover } } : {}) } };
+  for (const voice of run ? order.slice(Math.max(0, order.indexOf(run.voice))) : order) {
+    const again = !!run;
+    if (again) log('Carrying on with the recording already under way.');
+    else { run = await labsStart(voice, body); if (!run) continue; job.run = run; store.set('job', job); }
+    const c = await labsWait(run, job.title, again, (t0) => step('voice', 'Recording the voice…', 12 + 66 * (1 - Math.exp((t0 - Date.now()) / 40000))));
+    run = null; delete job.run;
+    if (c) { job.spoke = voice; return fillTimes(c, texts); }
   }
   store.set('labsOff', Date.now() + 12 * 3600e3);
-  throw new Oops('labs', 'Yoto\'s narrator is not available: ' + last);
+  throw new Oops('labs', 'Yoto\'s narrator is not available: ' + why);
+}
+let why = '';                                         // what the narrator said when it last refused
+async function labsStart(voice, body) {
+  const known = (await Yoto.mine()).map((c) => c.cardId);
+  const r = await Yoto.call('?voiceId=' + voice, { base: LABS, method: 'POST', json: body, soft: true }), j = await r.json().catch(() => ({}));
+  if (!r.ok) { why = `${r.status} ${JSON.stringify(j).slice(0, 160)}`; log('Narrator refused: ' + why); return null; }
+  const run = { id: j.job?.jobId || j.jobId || null, voice, known }; log(`Narrating (job ${run.id || 'without a number'}).`);
+  return run;
+}
+/** Waits for the finished playlist. With "some", a playlist in which a few recordings failed is good enough. */
+async function labsWait(run, title, again, tick, some) {
+  const known = new Set(run.known); let over = 0;
+  for (let t0 = Date.now(), n = 0; Date.now() - t0 < 5 * 60000; n++) {
+    if (n || !again) await sleep(window.__FAST__ ? 60 : 3000);
+    tick(t0);
+    const st = await jobState(run.id);
+    if (st?.status === 'failed') { why = JSON.stringify(st).slice(0, 200); log('Narrator failed: ' + why); return null; }
+    let hit = st?.result?.cardId || null;
+    if (!hit && (!st || st.status === 'completed')) hit = (await Yoto.mine()).find((c) => !known.has(c.cardId) && String(c.title || '').trim() === title)?.cardId;
+    if (hit) { const c = await Yoto.card(hit); if (ready(c) || (some && st?.status === 'completed' && ++over > 4)) return c; }
+  }
+  why = 'it took longer than five minutes'; return null;
 }
 async function jobState(id) { if (!id) return null; try { const r = await Yoto.call('/' + encodeURIComponent(id), { base: LABS, soft: true }); if (!r.ok) return null; const d = await r.json(); return d.job || d; } catch (e) { if (e.code === 'signin') throw e; return null; } }
 /** The narrator gives a length and size for the playlist but not always for each track. */
@@ -462,39 +497,58 @@ async function ownVoice(job, texts, art) {
   }
   return Yoto.save({ title: job.title, content: { chapters: [{ key: '01', title: job.title, overlayLabel: '1', tracks, display: { icon16x16: art.icon } }] }, metadata: { description: CONFIG.mark, media: media([{ tracks }]), ...(art.cover ? { cover: { imageL: art.cover } } : {}) } });
 }
-/** The story's own playlist. If only the pictures or title changed, the recording is kept. */
+const wordsOf = (job, voice) => hash(job.title + '\n' + job.text + (voice && voice !== VOICES[0].id ? '\n' + voice : ''));
+/** The cards that collect stories, the newest first. */
+const storyCards = (mine) => mine.filter((c) => new RegExp(`^${CONFIG.card}( \\d+)?$`).test(String(c.title || '').trim())).sort((a, b) => String(b.title).localeCompare(String(a.title), 'en', { numeric: true }));
+/** Where an edited story already is, also when it was first sent from another phone or computer. A new story never replaces one that only has the same name. */
+async function earlier(job) {
+  const sent = store.get('sent', {})[job.id], names = job.was.map(plain); if (!sent && !names.length) return null;
+  const mine = await Yoto.mine(), here = (id) => mine.some((c) => c.cardId === id);
+  let id = sent && here(sent.cardId) ? sent.cardId : null, key = sent ? 's' + sent.cardId : null, home = null;
+  for (const at of [...new Set([store.get('dest'), ...storyCards(mine).map((c) => c.cardId)])].filter((x) => x && here(x))) {
+    const ch = (await Yoto.card(at))?.content?.chapters?.find((x) => (key && x.key === key) || (!sent && names.includes(plain(x.title))));
+    if (ch) { home = at; key = ch.key; break; }
+  }
+  if (!id && key && here(key.slice(1))) id = key.slice(1);
+  if (!id) id = mine.filter((c) => names.includes(plain(c.title)) && c.metadata?.description === CONFIG.mark).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0]?.cardId || null;
+  const card = id ? await Yoto.card(id) : null;
+  return card || home ? { card, key, home, words: sent && sent.cardId === id ? sent.words : null } : null;
+}
+/** Puts a new recording into the playlist a card may already be linked to, then clears away the spare one it arrived in. */
+async function moveInto(old, fresh) {
+  const saved = await Yoto.save({ ...old, title: fresh.title, content: { ...old.content, chapters: fresh.content.chapters }, metadata: { ...old.metadata, ...fresh.metadata } }), back = await Yoto.card(saved.cardId);
+  if (!ready(back) || refs(tracksOf(back)) !== refs(tracksOf(fresh))) { log('The new recording stays in a playlist of its own.'); return fresh; }
+  if (fresh.cardId !== back.cardId && !(await Yoto.remove(fresh.cardId))) log('A spare playlist could not be cleared away.');
+  return back;
+}
+/** The story's own playlist. If only the pictures changed, the recording is kept. */
 async function storyPlaylist(job, art) {
-  const words = await hash(job.title + '\n' + job.text), sent = store.get('sent', {}), old = sent[job.id];
-  let c = old && old.words === words ? await Yoto.card(old.cardId) : null;
-  if (ready(c)) log('Kept the recording made earlier.');
+  const before = await earlier(job); let words = await wordsOf(job, job.voice), c = before?.words === words && ready(before.card) ? before.card : null; const kept = !!c;
+  if (kept) log('Kept the recording made earlier.');
   else {
     step('voice', 'Recording the voice…', 12);
     const texts = Text.tracks(job.title, job.text);
-    try { c = await yotoVoice(job, texts, art); }
-    catch (e) { if (e.code !== 'labs' && e.code !== 'yoto') throw e; log(e.message + ' Using the backup voice.'); c = await ownVoice(job, texts, art); }
+    try { c = await yotoVoice(job, texts, art); words = await wordsOf(job, job.spoke); }
+    catch (e) { if (e.code !== 'labs' && e.code !== 'yoto') throw e; log(e.message + ' Using the backup voice.'); job.spoke = 'backup'; c = await ownVoice(job, texts, art); }
   }
-  const wasIn = old && old.words !== words ? old.cardId : null;       // the text changed: this recording replaces that one
   for (const ch of c.content.chapters) { ch.title = job.title; ch.display = { ...ch.display, icon16x16: art.icon }; for (const t of ch.tracks) { t.title = job.title; t.display = { ...t.display, icon16x16: art.icon }; } }
   c.title = job.title;
-  c.metadata = { ...c.metadata, description: CONFIG.mark, media: { ...c.metadata?.media, ...media(c.content.chapters) } };
+  c.metadata = { ...c.metadata, title: job.title, description: CONFIG.mark, media: { ...c.metadata?.media, ...media(c.content.chapters) } };
   if (art.cover) c.metadata.cover = { ...c.metadata.cover, imageL: art.cover };
-  const saved = await Yoto.save(c);
-  sent[job.id] = { cardId: saved.cardId, words, at: Date.now() };
-  store.set('sent', Object.fromEntries(Object.entries(sent).sort((a, b) => b[1].at - a[1].at).slice(0, 150)));
-  return { card: ready(saved) ? saved : c, cardId: saved.cardId, replaces: wasIn, fresh: !old };
+  const saved = !kept && before?.card ? await moveInto(before.card, c) : await Yoto.save(c);
+  store.set('sent', Object.fromEntries(Object.entries({ ...store.get('sent', {}), [job.id]: { cardId: saved.cardId, words, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 150)));
+  return { card: ready(saved) ? saved : c, cardId: saved.cardId, replaces: before?.key, home: before?.home, fresh: !before };
 }
 /** One card collects every story, newest first, so it only has to be linked once. */
 async function addToStoryCard(job, story, art) {
   step('card', 'Putting it on the card…', 86);
-  const wanted = store.get('dest'), tracks = story.card.content.chapters.flatMap((c) => c.tracks).map((t, i) => ({ ...t, key: String(i + 1).padStart(2, '0'), title: job.title }));
-  const key = 's' + story.cardId, mineRef = refs(tracks);
-  let id = wanted;
-  if (!id) id = (await Yoto.mine()).filter((c) => new RegExp(`^${CONFIG.card}( \\d+)?$`).test(String(c.title || '').trim())).sort((a, b) => String(b.title).localeCompare(String(a.title), 'en', { numeric: true }))[0]?.cardId;
+  const tracks = tracksOf(story.card).map((t, i) => ({ ...t, key: String(i + 1).padStart(2, '0'), title: job.title }));
+  const key = 's' + story.cardId, mineRef = refs(tracks), id = story.home || store.get('dest') || storyCards(await Yoto.mine())[0]?.cardId;
   let card = id ? await Yoto.card(id) : null;
   if (id && !card) { store.del('dest'); log('That playlist is gone, so a new one is made.'); }
   const chapter = { key, title: job.title, tracks, display: { icon16x16: art.icon } };
   let list = card?.content?.chapters || [];
-  const at = list.findIndex((c) => c.key === key || c.key === 's' + story.replaces || refs(c.tracks || []) === mineRef);
+  const at = list.findIndex((c) => c.key === key || c.key === story.replaces || refs(c.tracks || []) === mineRef);
   if (at >= 0) list[at] = { ...list[at], ...chapter }; else list = [chapter, ...list];
   const m = media(list), count = list.reduce((n, c) => n + c.tracks.length, 0);
   let made = !card;
@@ -516,13 +570,57 @@ async function send(job) {
     const story = await storyPlaylist(job, art);
     const own = job.dest === 'own', on = own ? { cardId: story.cardId, name: job.title, made: story.fresh, stories: 1, replaced: !story.fresh } : await addToStoryCard(job, story, art);
     const seconds = media(story.card.content.chapters).duration;
-    S.result = { title: job.title, playlist: on.name, cardId: on.cardId, storyCardId: story.cardId, stories: on.stories, replaced: !!on.replaced, needsLinking: !!on.made, seconds };
+    const asked = job.voice || VOICES[0].id, name = (v) => (v === 'backup' ? 'The backup voice' : VOICES.find((x) => x.id === v)?.name || 'Another voice');
+    S.result = { title: job.title, playlist: on.name, cardId: on.cardId, storyCardId: story.cardId, stories: on.stories, replaced: !!on.replaced, needsLinking: !!on.made, seconds, voice: name(job.spoke || asked), instead: job.spoke && job.spoke !== asked ? name(asked) : null };
     store.del('job'); log(`Done. “${job.title}” is on ${on.name}, ${Math.round(seconds)} seconds long.`);
     step('done', '', 100);
   } catch (e) {
     S.error = { code: e.code || 'problem', message: e.message || String(e) };
     log('Stopped: ' + S.error.message); S.stage = 'error'; if (!e.code) console.error(e);
   } finally { S.busy = false; keepAwake(false); draw(); }
+}
+
+/* ---------------- hearing the voices: one short hello from each, recorded once in the person's own account ---------------- */
+const SAMPLES = 'Story Voices', label = (v) => `${v.name}, ${v.who}`;
+const hello = (v) => `Hello, I'm ${v.name}. Are you ready for a story? Once upon a time, a small red engine rolled home under the moon. Clickety clack, clickety clack. Goodnight.`;
+const player = new Audio(); let playing = null, clips = {};
+async function samples() {
+  if (S.busy) return;
+  S.busy = true; S.error = null; step('voices', 'Fetching the voices…', 5); keepAwake(true);
+  try {
+    await Auth.access();
+    const at = (await Yoto.mine()).find((c) => String(c.title || '').trim() === SAMPLES)?.cardId, set = VOICES.map((v) => v.id).join();
+    const good = (c) => (c?.content?.chapters || []).filter((x) => ready({ content: { chapters: [x] } })), full = (c) => VOICES.every((v) => good(c).some((x) => x.title === label(v)));
+    let card = at ? await Yoto.card(at) : null;
+    if (!full(card) && !(card && store.get('heard') === set)) {
+      const body = { title: SAMPLES, content: { chapters: VOICES.map((v, i) => ({ key: String(i + 1).padStart(2, '0'), title: label(v), overlayLabel: String(i + 1), display: { icon16x16: DEFAULT_ICON }, tracks: [{ key: '01', title: label(v), trackUrl: hello(v), type: 'elevenlabs', voiceId: v.id, display: { icon16x16: DEFAULT_ICON } }] })) }, metadata: { title: SAMPLES, description: CONFIG.mark } };
+      const run = await labsStart(VOICES[0].id, body), fresh = run && await labsWait(run, SAMPLES, false, (t0) => step('voices', 'Recording a hello from each voice. This happens once and takes about a minute.', 10 + 84 * (1 - Math.exp((t0 - Date.now()) / 45000))), true);
+      if (!fresh || !good(fresh).length) throw new Oops('labs', 'The voices could not be recorded just now. You can still choose one by its description.');
+      fresh.content.chapters = good(fresh); card = card ? await moveInto(card, fresh) : await Yoto.save(fresh); store.set('heard', set);
+    }
+    clips = {}; for (const ch of (await Yoto.playable(card.cardId)).content.chapters) { const v = VOICES.find((x) => label(x) === ch.title), u = ch.tracks?.[0]?.trackUrl; if (v && /^https:/.test(u || '')) clips[v.id] = u; }
+    log(`Ready to play ${Object.keys(clips).length} of ${VOICES.length} voices.`); S.stage = 'idle';
+  } catch (e) { S.error = { code: e.code || 'problem', message: e.message || String(e) }; log('Stopped: ' + S.error.message); S.stage = 'error'; if (!e.code) console.error(e); }
+  finally { S.busy = false; keepAwake(false); draw(); }
+}
+function hear(id) {
+  if (playing === id) { player.pause(); playing = null; draw(); return; }
+  playing = id; player.src = clips[id]; draw();
+  player.play().catch((e) => { if (e.name === 'AbortError') return; playing = null; log('A sample did not play: ' + e.message); samples(); });      // the address had run out: fetch new ones
+}
+player.onended = () => { playing = null; draw(); };
+const SIGN = { play: '<svg viewBox="0 0 26 26" aria-hidden="true"><path d="M6 3.5v19l17-9.500z"/></svg>', stop: '<svg viewBox="0 0 26 26" aria-hidden="true"><rect x="5" y="5" width="16" height="16" rx="3"/></svg>' };
+function drawVoices(on) {
+  $('#title').textContent = 'Hear the voices';
+  $('#say').textContent = S.busy ? S.message : !on ? 'Sign in with your Yoto login to hear them. You do this once on each device.' : S.error ? S.error.message : 'Tap a name to listen. Then choose that name on the Yoto Stories page.';
+  const box = $('#voices'), list = S.busy ? [] : VOICES.filter((v) => clips[v.id]); box.hidden = !list.length;
+  if (box.dataset.has !== list.map((v) => v.id).join()) { box.dataset.has = list.map((v) => v.id).join(); box.replaceChildren(...list.map((v) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.voice = v.id; const t = document.createElement('span'), w = document.createElement('span'); t.textContent = v.name; w.textContent = v.who; t.append(w); b.append(document.createElement('i'), t); b.onclick = () => hear(v.id); return b; })); }
+  for (const b of box.children) { const now = playing === b.dataset.voice; b.setAttribute('aria-pressed', String(now)); b.firstChild.innerHTML = now ? SIGN.stop : SIGN.play; b.firstChild.style.display = 'contents'; }
+  const go = $('#go'), todo = S.busy ? null : !on ? ['Sign in with Yoto', () => { sessionStorage.setItem('yss.view', 'voices'); Auth.signIn(); }] : S.error ? ['Try again', samples] : null;
+  go.hidden = !todo; if (todo) { go.textContent = todo[0]; go.onclick = todo[1]; }
+  $('#track').hidden = !S.busy; $('#fill').style.width = S.pct + '%';
+  $('#art').hidden = $('#how').hidden = $('#link').hidden = $('#read').hidden = true;
+  $('#more').hidden = S.busy || !CONFIG.storyPage; $('#more').href = CONFIG.storyPage; $('#more').textContent = 'Back to Yoto Stories'; $('#out').hidden = !on;
 }
 let lock = null;
 async function keepAwake(on) { try { if (on) lock = await navigator.wakeLock?.request('screen'); else { await lock?.release(); lock = null; } } catch { /* not available */ } }
@@ -535,7 +633,8 @@ function checkJob(o) {
   if (text.split(/\s+/).length < 15) throw new Oops('story', 'The story is missing or too short.');
   if (text.length > 60000) throw new Oops('story', 'The story is too long for one go. Split it in two.');
   const art = o.svg ? cleanSvg(o.svg) : null;
-  return { id: String(o.id || newId()).slice(0, 40), title, text, svg: art?.svg || null, jpg: /^data:image\/(jpeg|png|webp);base64,/.test(o.jpg || '') ? o.jpg : null, icon: checkIcon(o.icon), dest: o.dest === 'own' ? 'own' : 'card' };
+  return { id: String(o.id || newId()).slice(0, 40), title, text, svg: art?.svg || null, jpg: /^data:image\/(jpeg|png|webp);base64,/.test(o.jpg || '') ? o.jpg : null, icon: checkIcon(o.icon), dest: o.dest === 'own' ? 'own' : 'card',
+    voice: findVoice(o.voice)?.id || (/^[A-Za-z0-9]{20}$/.test(o.voice || '') ? o.voice : null), was: [].concat(o.was || []).map((t) => Text.tidy(t).replace(/\n/g, ' ').slice(0, 100)).filter(Boolean).slice(0, 8) };
 }
 async function unpack(code) {
   let bytes = unb64url(code);
@@ -546,7 +645,7 @@ async function unpack(code) {
     const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: env.k[0], y: env.k[1] }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
     if (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64url(env.g), enc.encode(env.p))) from = env.k.join('.');
   } catch { /* treated as unsigned */ }
-  return { job: checkJob({ id: p.id, title: p.t, text: p.x, svg: p.s, jpg: p.j, icon: p.i, dest: p.d }), from };
+  return { job: checkJob({ id: p.id, title: p.t, text: p.x, svg: p.s, jpg: p.j, icon: p.i, dest: p.d, voice: p.n, was: p.o }), from };
 }
 
 /* ---------------- what is on screen ---------------- */
@@ -560,11 +659,13 @@ async function drawArt(job) {
 }
 function draw() {
   const job = S.story, r = S.result, on = Auth.ok(), go = $('#go');
+  if (S.view === 'voices') return drawVoices(on);
+  $('#voices').hidden = true;
   drawArt(job);
   const put = (h, p) => { if ($('#title').textContent !== h) $('#title').textContent = h; if ($('#say').textContent !== p) $('#say').textContent = p; };
   let button = null, link = false, read = false;
   if (S.busy) put(job.title, S.message);
-  else if (r) { put(job.title, r.replaced ? `The new version is on ${r.playlist}.` : `It's on ${r.playlist}.`); if (!r.needsLinking) $('#say').textContent += ' Take the card out of the player and put it back in to hear it.'; link = r.needsLinking; }
+  else if (r) { put(job.title, r.replaced ? `The new version is on ${r.playlist}.` : `It's on ${r.playlist}.`); $('#say').textContent += (r.instead ? ` ${r.instead} was not available, so ${r.voice.replace(/^The/, 'the')} read it.` : '') + (r.needsLinking ? '' : ' Take the card out of the player and put it back in to hear it.'); link = r.needsLinking; }
   else if (S.error && S.error.code !== 'signin') { put(job ? job.title : 'That did not work', S.error.message); button = job ? ['Try again', () => send(job)] : on ? null : ['Sign in with Yoto', Auth.signIn]; }
   else if (!on) { put(job ? job.title : 'Connect your Yoto', (S.error ? S.error.message + ' ' : '') + (job ? 'Sign in with your Yoto login and this story goes straight on. You do this once on each device.' : 'Sign in with your Yoto login. You do this once on each device.')); button = ['Sign in with Yoto', Auth.signIn]; }
   else if (ask) { put(job.title, 'Put this story on your card? You are asked only the first time a story page sends you something.'); button = ['Yes, put it on', () => { const k = ask; ask = null; if (k !== 'unsigned') store.set('pages', [...new Set([...store.get('pages', []), k])]); send(job); }]; read = true; }
@@ -588,23 +689,31 @@ addEventListener('beforeunload', (e) => { if (S.busy) e.preventDefault(); });
 
 /* ---------------- for Claude in Chrome ---------------- */
 window.YotoStudio = Object.freeze({
-  version: '2.0.0',
-  help: () => `YotoStudio.start({ title, text, svg, icon, dest, id })
+  version: '2.1.0',
+  help: () => `YotoStudio.start({ title, text, svg, icon, dest, id, voice, was })
   title  spoken first and printed on the cover
   text   the story. A blank line between paragraphs, no headings or lists.
   svg    cover drawing as one <svg viewBox="0 0 640 1016">, plain shapes only, no lettering, calm top third
   icon   16x16 picture for the player: { colors: { a: "#rrggbb" }, rows: [16 strings of 16 characters] }, "." is unlit
   dest   "card" (default: joins Story Card) or "own" (its own playlist)
-  id     any short name. Send the same id again to replace that story, for example with new pictures.
+  id     any short name. Send the same id again to replace that story, for example with new pictures or words.
+  voice  who reads it: ${VOICES.map((v) => v.name).join(', ')}. The first is used if you leave it out.
+  was    the title it has on the card now. Needed to replace a story that was sent from another device.
+YotoStudio.stories() lists what is on the card (a promise).
 Returns "started" and the id. Then poll YotoStudio.state() every 10 s until stage is "done" or "error".
 If signedIn is false, the person presses "Sign in with Yoto" themselves. No screenshots needed.`,
   state: () => ({ stage: S.stage, busy: S.busy, message: S.message, pct: Math.round(S.pct), signedIn: Auth.ok(), story: S.story && { id: S.story.id, title: S.story.title }, result: S.result, error: S.error, log: lines.slice(-6) }),
-  start: (o = {}) => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); const job = checkJob(o); if (o.svg && !job.svg) throw new Oops('story', 'The cover drawing could not be read as SVG.'); if (o.icon && !job.icon) throw new Oops('story', 'The icon must be 16 rows of 16 characters with #rrggbb colours.'); ask = null; S.result = null; S.error = null; send(job); return { started: true, id: job.id }; },
+  voices: () => VOICES.map(({ id, name, who }) => ({ id, name, who })),
+  hearVoices: () => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); S.view = 'voices'; S.result = null; samples(); return { started: true }; },
+  stories: async () => { const out = []; for (const c of storyCards(await Yoto.mine())) for (const x of (await Yoto.card(c.cardId))?.content?.chapters || []) out.push({ title: x.title, seconds: media([x]).duration, card: c.title, key: x.key }); return out; },
+  start: (o = {}) => { if (S.busy) throw new Oops('busy', 'A story is already on its way.'); const job = checkJob(o); if (o.svg && !job.svg) throw new Oops('story', 'The cover drawing could not be read as SVG.'); if (o.icon && !job.icon) throw new Oops('story', 'The icon must be 16 rows of 16 characters with #rrggbb colours.'); if (o.voice && !job.voice) throw new Oops('story', 'There is no such voice. Choose one of: ' + VOICES.map((v) => v.name).join(', ') + '.'); ask = null; S.view = 'story'; S.result = null; S.error = null; send(job); return { started: true, id: job.id }; },
 });
 
 /* ---------------- start ---------------- */
 (async () => {
   const code = location.hash.match(/^#s=([\w-]+)/)?.[1];
+  let view = null; try { view = sessionStorage.getItem('yss.view'); sessionStorage.removeItem('yss.view'); } catch { /* no matter */ }
+  if (location.hash === '#voices' || (view && /[?&](code|error)=/.test(location.search))) { S.view = 'voices'; history.replaceState(null, '', location.pathname + location.search); }
   if (code) {
     history.replaceState(null, '', location.pathname + location.search);
     try { const { job, from } = await unpack(code); store.set('job', job); S.story = job; if (!from || !store.get('pages', []).includes(from)) { ask = from || 'unsigned'; store.set('ask', ask); } else store.del('ask'); }
@@ -613,7 +722,7 @@ If signedIn is false, the person presses "Sign in with Yoto" themselves. No scre
   try { await Auth.comeBack(); } catch (e) { S.error = { code: e.code === 'signin' ? 'signin' : 'auth', message: e.message }; }
   if (!ask) store.del('ask');
   draw();
-  if (S.story && !ask && !S.error && Auth.ok()) send(S.story);
+  if (S.view === 'voices') { if (!S.error && Auth.ok()) samples(); } else if (S.story && !ask && !S.error && Auth.ok()) send(S.story);
 })();
 </script>
 </body>
