@@ -202,7 +202,7 @@ function paintPanel(canvas, icon) {
 
 /* ---- Narrators on Yoto's own text-to-speech. "keeps": ElevenLabs says these stay for good. The others belong to the people who made them. ---- */
 const VOICES = [
-  { id: '6WwXjDDEMyNmFG95zycZ', name: 'Eldrin', who: 'British man, deep', keeps: true },
+  { id: '6WwXjDDEMyNmFG95zycZ', name: 'Eldrin', who: 'British man, clear', keeps: true },
   { id: '22N9cF8z0o7y23njdyaY', name: 'Florence', who: 'British woman, gentle', keeps: true },
   { id: 'Yg7BKOYPrU9JNQAHZV3V', name: 'Jemmy', who: 'Irish man, gentle' },
   { id: 'rdEILoSxdT6xKDZ56abJ', name: 'Isla', who: 'Irish woman, soft' },
@@ -500,19 +500,19 @@ async function ownVoice(job, texts, art) {
 const wordsOf = (job, voice) => hash(job.title + '\n' + job.text + (voice && voice !== VOICES[0].id ? '\n' + voice : ''));
 /** The cards that collect stories, the newest first. */
 const storyCards = (mine) => mine.filter((c) => new RegExp(`^${CONFIG.card}( \\d+)?$`).test(String(c.title || '').trim())).sort((a, b) => String(b.title).localeCompare(String(a.title), 'en', { numeric: true }));
-/** Where an edited story already is, also when it was first sent from another phone or computer. A new story never replaces one that only has the same name. */
+/** Where an edited story already is, also when it was first sent from another phone or computer. A new story never replaces one that only has the same name.
+    The Yoto app gives every chapter a new key when a playlist is edited there, so the recording and the name are checked as well. */
 async function earlier(job) {
-  const sent = store.get('sent', {})[job.id], names = job.was.map(plain); if (!sent && !names.length) return null;
-  const mine = await Yoto.mine(), here = (id) => mine.some((c) => c.cardId === id);
-  let id = sent && here(sent.cardId) ? sent.cardId : null, key = sent ? 's' + sent.cardId : null, home = null;
-  for (const at of [...new Set([store.get('dest'), ...storyCards(mine).map((c) => c.cardId)])].filter((x) => x && here(x))) {
-    const ch = (await Yoto.card(at))?.content?.chapters?.find((x) => (key && x.key === key) || (!sent && names.includes(plain(x.title))));
+  const sent = store.get('sent', {})[job.id], names = new Set(job.was.map(plain)); if (!sent && !names.size) return null;
+  const mine = await Yoto.mine(), here = (id) => mine.some((c) => c.cardId === id), open = async (id) => (id && here(id) ? Yoto.card(id) : null);
+  let card = await open(sent?.cardId); if (card) names.add(plain(card.title));
+  const own = card ? refs(tracksOf(card)) : null; let key = null, home = null;
+  for (const at of new Set([store.get('dest'), ...storyCards(mine).map((c) => c.cardId)])) {
+    const list = (await open(at))?.content?.chapters || [], ch = (sent && list.find((x) => x.key === 's' + sent.cardId)) || (own && list.find((x) => refs(x.tracks || []) === own)) || list.find((x) => names.has(plain(x.title)));
     if (ch) { home = at; key = ch.key; break; }
   }
-  if (!id && key && here(key.slice(1))) id = key.slice(1);
-  if (!id) id = mine.filter((c) => names.includes(plain(c.title)) && c.metadata?.description === CONFIG.mark).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0]?.cardId || null;
-  const card = id ? await Yoto.card(id) : null;
-  return card || home ? { card, key, home, words: sent && sent.cardId === id ? sent.words : null } : null;
+  card ||= await open(/^s\w+$/.test(key || '') ? key.slice(1) : null) || await open(mine.filter((c) => names.has(plain(c.title)) && c.metadata?.description === CONFIG.mark).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0]?.cardId);
+  return card || home ? { card, key, home, words: sent && card?.cardId === sent.cardId ? sent.words : null } : null;
 }
 /** Puts a new recording into the playlist a card may already be linked to, then clears away the spare one it arrived in. */
 async function moveInto(old, fresh) {
@@ -581,7 +581,7 @@ async function send(job) {
 }
 
 /* ---------------- hearing the voices: one short hello from each, recorded once in the person's own account ---------------- */
-const SAMPLES = 'Story Voices', label = (v) => `${v.name}, ${v.who}`;
+const SAMPLES = 'Story Voices', label = (v) => `${v.name}, ${v.who}`, speaks = (x, v) => String(x.title || '').split(',')[0].trim() === v.name;
 const hello = (v) => `Hello, I'm ${v.name}. Are you ready for a story? Once upon a time, a small red engine rolled home under the moon. Clickety clack, clickety clack. Goodnight.`;
 const player = new Audio(); let playing = null, clips = {};
 async function samples() {
@@ -590,7 +590,7 @@ async function samples() {
   try {
     await Auth.access();
     const at = (await Yoto.mine()).find((c) => String(c.title || '').trim() === SAMPLES)?.cardId, set = VOICES.map((v) => v.id).join();
-    const good = (c) => (c?.content?.chapters || []).filter((x) => ready({ content: { chapters: [x] } })), full = (c) => VOICES.every((v) => good(c).some((x) => x.title === label(v)));
+    const good = (c) => (c?.content?.chapters || []).filter((x) => ready({ content: { chapters: [x] } })), full = (c) => VOICES.every((v) => good(c).some((x) => speaks(x, v)));
     let card = at ? await Yoto.card(at) : null;
     if (!full(card) && !(card && store.get('heard') === set)) {
       const body = { title: SAMPLES, content: { chapters: VOICES.map((v, i) => ({ key: String(i + 1).padStart(2, '0'), title: label(v), overlayLabel: String(i + 1), display: { icon16x16: DEFAULT_ICON }, tracks: [{ key: '01', title: label(v), trackUrl: hello(v), type: 'elevenlabs', voiceId: v.id, display: { icon16x16: DEFAULT_ICON } }] })) }, metadata: { title: SAMPLES, description: CONFIG.mark } };
@@ -598,7 +598,7 @@ async function samples() {
       if (!fresh || !good(fresh).length) throw new Oops('labs', 'The voices could not be recorded just now. You can still choose one by its description.');
       fresh.content.chapters = good(fresh); card = card ? await moveInto(card, fresh) : await Yoto.save(fresh); store.set('heard', set);
     }
-    clips = {}; for (const ch of (await Yoto.playable(card.cardId)).content.chapters) { const v = VOICES.find((x) => label(x) === ch.title), u = ch.tracks?.[0]?.trackUrl; if (v && /^https:/.test(u || '')) clips[v.id] = u; }
+    clips = {}; for (const ch of (await Yoto.playable(card.cardId)).content.chapters) { const v = VOICES.find((x) => speaks(ch, x)), u = ch.tracks?.[0]?.trackUrl; if (v && /^https:/.test(u || '')) clips[v.id] = u; }
     log(`Ready to play ${Object.keys(clips).length} of ${VOICES.length} voices.`); S.stage = 'idle';
   } catch (e) { S.error = { code: e.code || 'problem', message: e.message || String(e) }; log('Stopped: ' + S.error.message); S.stage = 'error'; if (!e.code) console.error(e); }
   finally { S.busy = false; keepAwake(false); draw(); }
